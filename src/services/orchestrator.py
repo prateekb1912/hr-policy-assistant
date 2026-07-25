@@ -4,9 +4,11 @@ from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from src.config import AgentName, Intent
-from src.schemas import ChatResponse, TraceStep
+from src.config import AgentName, Intent, settings
+from src.schemas import ChatResponse, Citation, TraceStep
 from src.services.llm import LLM, get_llm
+from src.services.policy_agent import PolicyAgent
+from src.services.rag import PolicyIndex, get_embedder
 
 
 class AgentState(TypedDict):
@@ -15,14 +17,18 @@ class AgentState(TypedDict):
     intent: Intent | None
     response: str | None
     facts: dict
+    citations: list[Citation]
     trace: Annotated[list[TraceStep], add]  # nodes append; reducer concatenates
 
 
 class Orchestrator:
-    """Router → sub-agent graph. Owns the LLM, builds the graph, runs a turn."""
+    """Router → sub-agent graph. Owns the LLM and policy agent, builds the graph, runs a turn."""
 
-    def __init__(self, llm: LLM | None = None) -> None:
+    def __init__(
+        self, llm: LLM | None = None, policy_agent: PolicyAgent | None = None
+    ) -> None:
         self._llm = llm
+        self._policy_agent = policy_agent
         self._graph = self._build_graph()
 
     @property
@@ -31,6 +37,14 @@ class Orchestrator:
         if self._llm is None:
             self._llm = get_llm()
         return self._llm
+
+    @property
+    def policy_agent(self) -> PolicyAgent:
+        # Building the index embeds the corpus, so defer it until a policy turn runs.
+        if self._policy_agent is None:
+            index = PolicyIndex.from_pdf(settings.policy_doc_path, get_embedder())
+            self._policy_agent = PolicyAgent(index, self.llm)
+        return self._policy_agent
 
     @staticmethod
     def _step(agent: AgentName, input_: str, output: str, started: float) -> TraceStep:
@@ -41,35 +55,25 @@ class Orchestrator:
 
     def _route(self, state: AgentState) -> dict:
         started = time.perf_counter()
-        intent = self.llm.classify_intent(state["message"]) or Intent.AMBIGUOUS
-        return {
-            "intent": intent,
-            "trace": [
-                self._step(AgentName.ROUTER, state["message"], intent.value, started)
-            ],
-        }
+        message = state["message"]
+        intent = self.llm.classify_intent(message) or Intent.AMBIGUOUS
+        step = self._step(AgentName.ROUTER, message, intent.value, started)
+        return {"intent": intent, "trace": [step]}
 
     def _policy(self, state: AgentState) -> dict:
-        # Stub: grounded RAG retrieval arrives in the policy chunk.
         started = time.perf_counter()
-        answer = f"[policy] would answer from policy docs: {state['message']}"
-        return {
-            "response": answer,
-            "trace": [
-                self._step(AgentName.POLICY_AGENT, state["message"], answer, started)
-            ],
-        }
+        message = state["message"]
+        result = self.policy_agent.answer(message)
+        step = self._step(AgentName.POLICY_AGENT, message, result.answer, started)
+        return {"response": result.answer, "citations": result.citations, "trace": [step]}
 
     def _action(self, state: AgentState) -> dict:
         # Stub: real tool-calling arrives in the action chunk.
         started = time.perf_counter()
-        answer = f"[action] would call an HR tool for: {state['message']}"
-        return {
-            "response": answer,
-            "trace": [
-                self._step(AgentName.ACTION_AGENT, state["message"], answer, started)
-            ],
-        }
+        message = state["message"]
+        answer = f"[action] would call an HR tool for: {message}"
+        step = self._step(AgentName.ACTION_AGENT, message, answer, started)
+        return {"response": answer, "trace": [step]}
 
     @staticmethod
     def _select_agent(state: AgentState) -> str:
@@ -104,6 +108,7 @@ class Orchestrator:
                 "intent": None,
                 "response": None,
                 "facts": {},
+                "citations": [],
                 "trace": [],
             }
         )
@@ -112,4 +117,5 @@ class Orchestrator:
             intent=result["intent"],
             response=result["response"],
             trace=result["trace"],
+            citations=result["citations"],
         )

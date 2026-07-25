@@ -15,8 +15,14 @@ class TraceStep(BaseModel):
     latency_ms: float
 
 
+class Citation(BaseModel):
+    chunk_id: int
+    snippet: str
+
+
 class ChatResponse(BaseModel):
     session_id: str
     intent: Intent
     response: str
     trace: list[TraceStep]
+    citations: list[Citation] = []

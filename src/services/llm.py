@@ -17,6 +17,9 @@ class LLM(Protocol):
     def classify_intent(self, message: str) -> Intent | None:
         pass
 
+    def complete(self, system: str, user: str) -> str | None:
+        pass
+
 
 def _parse_intent(text: str) -> Intent:
     try:
@@ -41,6 +44,17 @@ class OpenAILLM:
             max_tokens=6,
         )
         return _parse_intent(resp.choices[0].message.content or "")
+
+    def complete(self, system: str, user: str) -> str:
+        resp = self._client.chat.completions.create(
+            model=self._model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            temperature=0.2,
+        )
+        return resp.choices[0].message.content or ""
 
 
 def get_llm() -> LLM:
