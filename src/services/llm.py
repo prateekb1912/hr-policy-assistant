@@ -1,8 +1,10 @@
+import json
 from typing import Protocol
 
 from openai import OpenAI
 
 from src.config import Intent, LLMProvider, settings
+from src.schemas import ToolCall
 
 _ROUTER_SYSTEM = """
     You are an intent router for an HR assistant. Classify the user's message as exactly one word: \n\n
@@ -19,6 +21,8 @@ class LLM(Protocol):
 
     def complete(self, system: str, user: str) -> str | None:
         pass
+
+    def choose_tool(self, system: str, user: str, tools: list[dict]) -> ToolCall | str: ...
 
 
 def _parse_intent(text: str) -> Intent:
@@ -55,6 +59,26 @@ class OpenAILLM:
             temperature=0.2,
         )
         return resp.choices[0].message.content or ""
+
+    def choose_tool(self, system: str, user: str, tools: list[dict]) -> ToolCall | str:
+        resp = self._client.chat.completions.create(
+            model=self._model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            tools=tools,
+            tool_choice="auto",
+            temperature=0,
+        )
+        message = resp.choices[0].message
+        for call in message.tool_calls or []:
+            if call.type == "function":
+                return ToolCall(
+                    name=call.function.name,
+                    arguments=json.loads(call.function.arguments or "{}"),
+                )
+        return message.content or ""
 
 
 def get_llm() -> LLM:

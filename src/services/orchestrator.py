@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 
 from src.config import AgentName, Intent, settings
 from src.schemas import ChatResponse, Citation, TraceStep
+from src.services.action_agent import ActionAgent
 from src.services.llm import LLM, get_llm
 from src.services.policy_agent import PolicyAgent
 from src.services.rag import PolicyIndex, get_embedder
@@ -25,10 +26,14 @@ class Orchestrator:
     """Router → sub-agent graph. Owns the LLM and policy agent, builds the graph, runs a turn."""
 
     def __init__(
-        self, llm: LLM | None = None, policy_agent: PolicyAgent | None = None
+        self,
+        llm: LLM | None = None,
+        policy_agent: PolicyAgent | None = None,
+        action_agent: ActionAgent | None = None,
     ) -> None:
         self._llm = llm
         self._policy_agent = policy_agent
+        self._action_agent = action_agent
         self._graph = self._build_graph()
 
     @property
@@ -45,6 +50,12 @@ class Orchestrator:
             index = PolicyIndex.from_pdf(settings.policy_doc_path, get_embedder())
             self._policy_agent = PolicyAgent(index, self.llm)
         return self._policy_agent
+
+    @property
+    def action_agent(self) -> ActionAgent:
+        if self._action_agent is None:
+            self._action_agent = ActionAgent(self.llm)
+        return self._action_agent
 
     @staticmethod
     def _step(agent: AgentName, input_: str, output: str, started: float) -> TraceStep:
@@ -68,12 +79,11 @@ class Orchestrator:
         return {"response": result.answer, "citations": result.citations, "trace": [step]}
 
     def _action(self, state: AgentState) -> dict:
-        # Stub: real tool-calling arrives in the action chunk.
         started = time.perf_counter()
         message = state["message"]
-        answer = f"[action] would call an HR tool for: {message}"
-        step = self._step(AgentName.ACTION_AGENT, message, answer, started)
-        return {"response": answer, "trace": [step]}
+        result = self.action_agent.act(message)
+        step = self._step(AgentName.ACTION_AGENT, message, result.answer, started)
+        return {"response": result.answer, "trace": [step]}
 
     @staticmethod
     def _select_agent(state: AgentState) -> str:

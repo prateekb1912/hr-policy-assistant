@@ -19,6 +19,17 @@ class LLMProvider(str, Enum):
     OPENAI = "openai"
 
 
+class ToolName(str, Enum):
+    LEAVE_BALANCE = "leave_balance"
+    APPLY_LEAVE = "apply_leave"
+    FETCH_PAYSLIP = "fetch_payslip"
+
+
+class ErrorClass(str, Enum):
+    RECOVERABLE = "recoverable"
+    UNRECOVERABLE = "unrecoverable"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -29,6 +40,8 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 3
     retrieval_score_threshold: float = 0.3
     policy_doc_path: str = "data/hr_policy.pdf"
+    # >0 injects simulated transient tool failures to exercise retry/backoff (demo knob)
+    tool_failure_rate: float = 0.0
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
 
