@@ -7,6 +7,7 @@ from langgraph.graph import END, START, StateGraph
 from src.config import AgentName, Intent, settings
 from src.schemas import ChatResponse, Citation, TraceStep
 from src.services.action_agent import ActionAgent
+from src.services.cache import CacheEntry, SemanticCache
 from src.services.llm import LLM, get_llm
 from src.services.memory import SessionState, SessionStore, update_summary
 from src.services.observability import CostMeter
@@ -37,6 +38,7 @@ class Orchestrator:
         self._llm = llm
         self._policy_agent = policy_agent
         self._action_agent = action_agent
+        self._cache: SemanticCache | None = None
         self._sessions = SessionStore()
         self._meter = CostMeter()
         self._graph = self._build_graph()
@@ -61,6 +63,12 @@ class Orchestrator:
         if self._action_agent is None:
             self._action_agent = ActionAgent(self.llm)
         return self._action_agent
+
+    @property
+    def cache(self) -> SemanticCache:
+        if self._cache is None:
+            self._cache = SemanticCache(get_embedder(self._meter), settings.cache_threshold)
+        return self._cache
 
     @staticmethod
     def _step(agent: AgentName, input_: str, output: str, started: float) -> TraceStep:
@@ -116,8 +124,29 @@ class Orchestrator:
         return graph.compile()
 
     def run(self, message: str, session_id: str = "default") -> ChatResponse:
+        started = time.perf_counter()
         state = self._sessions.load(session_id)
         self._meter.reset()
+
+        # Semantic cache check (pre-routing): a hit skips the router, sub-agent, and summary.
+        query_vec = None
+        if settings.cache_enabled:
+            query_vec, hit = self.cache.lookup(message)
+            if hit is not None:
+                step = self._step(AgentName.CACHE, message, hit.response, started)
+                self._sessions.save(
+                    session_id,
+                    SessionState(summary=state.summary, facts=state.facts, last_trace=[step]),
+                )
+                return ChatResponse(
+                    session_id=session_id,
+                    intent=hit.intent,
+                    response=hit.response,
+                    trace=[step],
+                    citations=hit.citations,
+                    cost=self._meter.snapshot(),
+                )
+
         result = self._graph.invoke(
             {
                 "message": message,
@@ -136,6 +165,10 @@ class Orchestrator:
             session_id,
             SessionState(summary=summary, facts=state.facts, last_trace=result["trace"]),
         )
+        # Only grounded policy answers are cacheable — action results are stateful.
+        if query_vec is not None and result["intent"] == Intent.POLICY and result["citations"]:
+            entry = CacheEntry(response=response, intent=Intent.POLICY, citations=result["citations"])
+            self.cache.store(query_vec, entry)
         return ChatResponse(
             session_id=session_id,
             intent=result["intent"],

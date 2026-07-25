@@ -98,7 +98,7 @@ def chunk_text(text: str, *, max_chars: int = 600, overlap_sentences: int = 1) -
     return chunks
 
 
-def _cosine(a: Vector, b: Vector) -> float:
+def cosine(a: Vector, b: Vector) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     norm_a = math.sqrt(sum(x * x for x in a))
     norm_b = math.sqrt(sum(y * y for y in b))
@@ -166,7 +166,7 @@ class PolicyIndex:
 
         query_vec = self._embedder.embed([query])[0]
         scored = [
-            ScoredChunk(chunk=c, score=_cosine(query_vec, v))
+            ScoredChunk(chunk=c, score=cosine(query_vec, v))
             for c, v in zip(self._chunks, self._vectors)
         ]
         scored.sort(key=lambda s: s.score, reverse=True)

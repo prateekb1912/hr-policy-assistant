@@ -13,6 +13,7 @@ class AgentName(str, Enum):
     ROUTER = "router"
     POLICY_AGENT = "policy_agent"
     ACTION_AGENT = "action_agent"
+    CACHE = "cache"
 
 
 class LLMProvider(str, Enum):
@@ -42,6 +43,8 @@ class Settings(BaseSettings):
     policy_doc_path: str = "data/hr_policy.pdf"
     # >0 injects simulated transient tool failures to exercise retry/backoff (demo knob)
     tool_failure_rate: float = 0.0
+    cache_enabled: bool = True
+    cache_threshold: float = 0.7
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
 
