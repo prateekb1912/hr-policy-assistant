@@ -7,6 +7,7 @@ from openai import OpenAI
 from pypdf import PdfReader
 
 from src.config import settings
+from src.services.observability import CostMeter
 
 Vector = list[float]
 
@@ -111,19 +112,22 @@ class Embedder(Protocol):
 
 
 class OpenAIEmbedder:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, meter: CostMeter | None = None) -> None:
         self._client = OpenAI(api_key=api_key)
         self._model = model
+        self._meter = meter
 
     def embed(self, texts: list[str]) -> list[Vector]:
         resp = self._client.embeddings.create(model=self._model, input=texts)
+        if self._meter and resp.usage:
+            self._meter.record(self._model, resp.usage.prompt_tokens, 0)
         return [item.embedding for item in resp.data]
 
 
-def get_embedder() -> Embedder:
+def get_embedder(meter: CostMeter | None = None) -> Embedder:
     if not settings.openai_api_key:
         raise RuntimeError("OPENAI_API_KEY is required for embeddings")
-    return OpenAIEmbedder(settings.openai_api_key, settings.embedding_model)
+    return OpenAIEmbedder(settings.openai_api_key, settings.embedding_model, meter)
 
 
 class PolicyIndex:

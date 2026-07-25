@@ -20,12 +20,20 @@ class Citation(BaseModel):
     snippet: str
 
 
+class Cost(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    usd: float = 0.0
+
+
 class ChatResponse(BaseModel):
     session_id: str
     intent: Intent
     response: str
     trace: list[TraceStep]
     citations: list[Citation] = []
+    cost: Cost = Field(default_factory=Cost)
 
 
 class SessionTrace(BaseModel):

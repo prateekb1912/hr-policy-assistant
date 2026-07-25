@@ -5,6 +5,7 @@ from openai import OpenAI
 
 from src.config import Intent, LLMProvider, settings
 from src.schemas import ToolCall
+from src.services.observability import CostMeter
 
 _ROUTER_SYSTEM = """
     You are an intent router for an HR assistant. Classify the user's message as exactly one word: \n\n
@@ -33,9 +34,14 @@ def _parse_intent(text: str) -> Intent:
 
 
 class OpenAILLM:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, meter: CostMeter | None = None) -> None:
         self._client = OpenAI(api_key=api_key)
         self._model = model
+        self._meter = meter
+
+    def _record(self, usage) -> None:
+        if self._meter and usage:
+            self._meter.record(self._model, usage.prompt_tokens, usage.completion_tokens)
 
     def classify_intent(self, message: str) -> Intent:
         resp = self._client.chat.completions.create(
@@ -47,6 +53,7 @@ class OpenAILLM:
             temperature=0,
             max_tokens=6,
         )
+        self._record(resp.usage)
         return _parse_intent(resp.choices[0].message.content or "")
 
     def complete(self, system: str, user: str) -> str:
@@ -58,6 +65,7 @@ class OpenAILLM:
             ],
             temperature=0.2,
         )
+        self._record(resp.usage)
         return resp.choices[0].message.content or ""
 
     def choose_tool(self, system: str, user: str, tools: list[dict]) -> ToolCall | str:
@@ -71,6 +79,7 @@ class OpenAILLM:
             tool_choice="auto",
             temperature=0,
         )
+        self._record(resp.usage)
         message = resp.choices[0].message
         for call in message.tool_calls or []:
             if call.type == "function":
@@ -81,9 +90,9 @@ class OpenAILLM:
         return message.content or ""
 
 
-def get_llm() -> LLM:
+def get_llm(meter: CostMeter | None = None) -> LLM:
     if settings.llm_provider == LLMProvider.OPENAI:
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
-        return OpenAILLM(settings.openai_api_key, settings.router_model)
+        return OpenAILLM(settings.openai_api_key, settings.router_model, meter)
     raise NotImplementedError(f"provider {settings.llm_provider.value} not wired yet")

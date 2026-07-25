@@ -9,6 +9,7 @@ from src.schemas import ChatResponse, Citation, TraceStep
 from src.services.action_agent import ActionAgent
 from src.services.llm import LLM, get_llm
 from src.services.memory import SessionState, SessionStore, update_summary
+from src.services.observability import CostMeter
 from src.services.policy_agent import PolicyAgent
 from src.services.rag import PolicyIndex, get_embedder
 
@@ -37,20 +38,21 @@ class Orchestrator:
         self._policy_agent = policy_agent
         self._action_agent = action_agent
         self._sessions = SessionStore()
+        self._meter = CostMeter()
         self._graph = self._build_graph()
 
     @property
     def llm(self) -> LLM:
         # Resolved lazily so the app — and its /health probe — boots without credentials.
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_llm(self._meter)
         return self._llm
 
     @property
     def policy_agent(self) -> PolicyAgent:
         # Building the index embeds the corpus, so defer it until a policy turn runs.
         if self._policy_agent is None:
-            index = PolicyIndex.from_pdf(settings.policy_doc_path, get_embedder())
+            index = PolicyIndex.from_pdf(settings.policy_doc_path, get_embedder(self._meter))
             self._policy_agent = PolicyAgent(index, self.llm)
         return self._policy_agent
 
@@ -115,6 +117,7 @@ class Orchestrator:
 
     def run(self, message: str, session_id: str = "default") -> ChatResponse:
         state = self._sessions.load(session_id)
+        self._meter.reset()
         result = self._graph.invoke(
             {
                 "message": message,
@@ -139,6 +142,7 @@ class Orchestrator:
             response=response,
             trace=result["trace"],
             citations=result["citations"],
+            cost=self._meter.snapshot(),
         )
 
     def get_trace(self, session_id: str) -> list[TraceStep] | None:
