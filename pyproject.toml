@@ -1,0 +1,10 @@
+# Dependencies live in requirements.txt / requirements-dev.txt.
+# This file only holds tool config.
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+src = ["src"]
