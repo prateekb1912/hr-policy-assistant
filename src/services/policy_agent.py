@@ -32,7 +32,7 @@ class PolicyAgent:
         self._index = index
         self._llm = llm
 
-    def answer(self, query: str) -> PolicyAnswer:
+    def answer(self, query: str, context: str = "") -> PolicyAnswer:
         hits = self._index.retrieve(query)
         if not hits:
             return PolicyAnswer(answer=REFUSAL, grounded=False)
@@ -40,7 +40,8 @@ class PolicyAgent:
         excerpts = "\n\n".join(
             f"[{n}] {h.chunk.text}" for n, h in enumerate(hits, start=1)
         )
-        user = f"Policy excerpts:\n{excerpts}\n\nQuestion: {query}"
+        preamble = f"Conversation so far:\n{context}\n\n" if context else ""
+        user = f"{preamble}Policy excerpts:\n{excerpts}\n\nQuestion: {query}"
         answer = self._llm.complete(_SYSTEM, user)
         if (
             not answer

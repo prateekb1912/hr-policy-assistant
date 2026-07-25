@@ -33,8 +33,9 @@ class ActionAgent:
     def __init__(self, llm: LLM) -> None:
         self._llm = llm
 
-    def act(self, message: str) -> ActionResult:
-        choice = self._llm.choose_tool(_SELECT_SYSTEM, message, openai_tools())
+    def act(self, message: str, context: str = "") -> ActionResult:
+        preamble = f"Conversation so far:\n{context}\n\n" if context else ""
+        choice = self._llm.choose_tool(_SELECT_SYSTEM, f"{preamble}Request: {message}", openai_tools())
         if isinstance(choice, str):
             # The model answered / asked to clarify instead of calling a tool.
             return ActionResult(answer=choice or "I can't help with that action.")
@@ -46,7 +47,9 @@ class ActionAgent:
 
         result = execute(tool, choice.arguments)
         if result.ok:
-            answer = self._llm.complete(_FORMAT_SYSTEM, f"Request: {message}\nResult: {result.data}")
+            answer = self._llm.complete(
+                _FORMAT_SYSTEM, f"{preamble}Request: {message}\nResult: {result.data}"
+            )
             return ActionResult(answer=answer or str(result.data), tool=tool, ok=True)
 
         # Recoverable failures exhausted their retries — a transient, retry-later message.

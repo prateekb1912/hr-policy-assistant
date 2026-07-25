@@ -8,6 +8,7 @@ from src.config import AgentName, Intent, settings
 from src.schemas import ChatResponse, Citation, TraceStep
 from src.services.action_agent import ActionAgent
 from src.services.llm import LLM, get_llm
+from src.services.memory import SessionState, SessionStore, update_summary
 from src.services.policy_agent import PolicyAgent
 from src.services.rag import PolicyIndex, get_embedder
 
@@ -18,6 +19,7 @@ class AgentState(TypedDict):
     intent: Intent | None
     response: str | None
     facts: dict
+    context: str  # rolling summary of prior turns, injected into the sub-agents
     citations: list[Citation]
     trace: Annotated[list[TraceStep], add]  # nodes append; reducer concatenates
 
@@ -34,6 +36,7 @@ class Orchestrator:
         self._llm = llm
         self._policy_agent = policy_agent
         self._action_agent = action_agent
+        self._sessions = SessionStore()
         self._graph = self._build_graph()
 
     @property
@@ -74,14 +77,14 @@ class Orchestrator:
     def _policy(self, state: AgentState) -> dict:
         started = time.perf_counter()
         message = state["message"]
-        result = self.policy_agent.answer(message)
+        result = self.policy_agent.answer(message, state["context"])
         step = self._step(AgentName.POLICY_AGENT, message, result.answer, started)
         return {"response": result.answer, "citations": result.citations, "trace": [step]}
 
     def _action(self, state: AgentState) -> dict:
         started = time.perf_counter()
         message = state["message"]
-        result = self.action_agent.act(message)
+        result = self.action_agent.act(message, state["context"])
         step = self._step(AgentName.ACTION_AGENT, message, result.answer, started)
         return {"response": result.answer, "trace": [step]}
 
@@ -111,21 +114,26 @@ class Orchestrator:
         return graph.compile()
 
     def run(self, message: str, session_id: str = "default") -> ChatResponse:
+        state = self._sessions.load(session_id)
         result = self._graph.invoke(
             {
                 "message": message,
                 "session_id": session_id,
                 "intent": None,
                 "response": None,
-                "facts": {},
+                "facts": state.facts,
+                "context": state.summary,
                 "citations": [],
                 "trace": [],
             }
         )
+        response = result["response"] or ""
+        summary = update_summary(self.llm, state.summary, message, response)
+        self._sessions.save(session_id, SessionState(summary=summary, facts=state.facts))
         return ChatResponse(
             session_id=session_id,
             intent=result["intent"],
-            response=result["response"],
+            response=response,
             trace=result["trace"],
             citations=result["citations"],
         )
