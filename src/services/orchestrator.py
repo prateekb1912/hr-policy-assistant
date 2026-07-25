@@ -129,7 +129,10 @@ class Orchestrator:
         )
         response = result["response"] or ""
         summary = update_summary(self.llm, state.summary, message, response)
-        self._sessions.save(session_id, SessionState(summary=summary, facts=state.facts))
+        self._sessions.save(
+            session_id,
+            SessionState(summary=summary, facts=state.facts, last_trace=result["trace"]),
+        )
         return ChatResponse(
             session_id=session_id,
             intent=result["intent"],
@@ -137,3 +140,7 @@ class Orchestrator:
             trace=result["trace"],
             citations=result["citations"],
         )
+
+    def get_trace(self, session_id: str) -> list[TraceStep] | None:
+        state = self._sessions.get(session_id)
+        return None if state is None else state.last_trace

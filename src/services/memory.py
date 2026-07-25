@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 
+from src.schemas import TraceStep
 from src.services.llm import LLM
 
 _SUMMARY_SYSTEM = """
@@ -13,6 +14,7 @@ with the summary text only.
 class SessionState(BaseModel):
     summary: str = ""
     facts: dict = Field(default_factory=dict)
+    last_trace: list[TraceStep] = Field(default_factory=list)
 
 
 class SessionStore:
@@ -21,8 +23,11 @@ class SessionStore:
     def __init__(self) -> None:
         self._states: dict[str, SessionState] = {}
 
+    def get(self, session_id: str) -> SessionState | None:
+        return self._states.get(session_id)
+
     def load(self, session_id: str) -> SessionState:
-        return self._states.get(session_id, SessionState())
+        return self._states.get(session_id) or SessionState()
 
     def save(self, session_id: str, state: SessionState) -> None:
         self._states[session_id] = state

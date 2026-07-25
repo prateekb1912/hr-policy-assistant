@@ -28,6 +28,11 @@ class ChatResponse(BaseModel):
     citations: list[Citation] = []
 
 
+class SessionTrace(BaseModel):
+    session_id: str
+    trace: list[TraceStep]
+
+
 class LeaveBalanceArgs(BaseModel):
     pass  # operates on the current user; no args needed
 
