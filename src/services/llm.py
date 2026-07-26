@@ -1,5 +1,5 @@
 import json
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from openai import OpenAI
 
@@ -23,7 +23,9 @@ class LLM(Protocol):
     def complete(self, system: str, user: str) -> str | None:
         pass
 
-    def choose_tool(self, system: str, user: str, tools: list[dict]) -> ToolCall | str: ...
+    def choose_tool(
+        self, system: str, user: str, tools: list[dict]
+    ) -> ToolCall | str: ...
 
 
 def _parse_intent(text: str) -> Intent:
@@ -34,14 +36,18 @@ def _parse_intent(text: str) -> Intent:
 
 
 class OpenAILLM:
-    def __init__(self, api_key: str, model: str, meter: CostMeter | None = None) -> None:
+    def __init__(
+        self, api_key: str, model: str, meter: CostMeter | None = None
+    ) -> None:
         self._client = OpenAI(api_key=api_key)
         self._model = model
         self._meter = meter
 
     def _record(self, usage) -> None:
         if self._meter and usage:
-            self._meter.record(self._model, usage.prompt_tokens, usage.completion_tokens)
+            self._meter.record(
+                self._model, usage.prompt_tokens, usage.completion_tokens
+            )
 
     def classify_intent(self, message: str) -> Intent:
         resp = self._client.chat.completions.create(
@@ -75,7 +81,7 @@ class OpenAILLM:
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            tools=tools,
+            tools=cast(Any, tools),  # valid tool-param dicts; SDK TypedDict can't be inferred
             tool_choice="auto",
             temperature=0,
         )
