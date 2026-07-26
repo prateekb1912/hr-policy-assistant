@@ -24,10 +24,6 @@ behind a thin adapter, so the provider/model are config values.
 ## Running it
 
 ```bash
-# CLI — one-shot or interactive
-.venv/bin/python ask.py "how many days of annual leave do I get?"
-.venv/bin/python ask.py
-
 # HTTP API — POST /chat, GET /sessions/{id}/trace, GET /health, /docs
 uvicorn src.main:app --reload
 
@@ -144,7 +140,6 @@ src/
 data/hr_policy.pdf       mock policy corpus
 ui/streamlit_app.py      chat + live trace UI
 scripts/benchmark_cost.py   naive-vs-optimised cost benchmark
-ask.py                   CLI entrypoint
 ```
 
 ---
